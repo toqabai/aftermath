@@ -1,0 +1,630 @@
+
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;font-family:'Courier New',monospace;overflow:hidden}
+#wrap{display:flex;flex-direction:column;max-width:680px;margin:0 auto}
+canvas{display:block;width:100%;image-rendering:pixelated}
+#ui{background:#060906;border-top:2px solid #1a2e1a}
+#hud{display:flex;align-items:center;justify-content:space-between;padding:5px 10px;border-bottom:1px solid #0e1e0e;flex-wrap:wrap;gap:4px}
+#hud-l{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.hs{display:flex;flex-direction:column;gap:1px}
+.hl{font-size:7px;color:#2e4e2e;letter-spacing:1px}
+.hv{font-size:10px;color:#4ade80;font-weight:bold}
+.bar{height:6px;border-radius:1px;overflow:hidden}
+#hpw{width:55px;background:#0e1e0e}
+#hazw{width:50px;background:#0a0a14}
+#timew{width:44px;background:#0e0e1a}
+.hbar-fill{height:100%;transition:width .3s}
+#stbar{padding:4px 10px 3px;border-bottom:1px solid #0e1e0e;min-height:34px}
+#stloc{font-size:7px;letter-spacing:2px;margin-bottom:2px}
+#stxt{font-size:9px;line-height:1.6;color:#6a8a6a}
+#mbar{display:flex;gap:3px;padding:3px 10px;flex-wrap:wrap;border-bottom:1px solid #0e1e0e;min-height:18px}
+#invbar{display:flex;gap:3px;padding:2px 10px 3px;flex-wrap:wrap;border-bottom:1px solid #0e1e0e;min-height:16px}
+#ctrlrow{display:flex;justify-content:center;gap:5px;padding:5px 10px 7px}
+.cb{background:#040904;border:1px solid #1a3a1a;color:#4a7a4a;padding:4px 0;font-family:'Courier New',monospace;font-size:8px;cursor:pointer;border-radius:2px;touch-action:none;transition:all .12s}
+.cb:hover,.cb:active{border-color:#4ade80;color:#4ade80}
+.tag{font-size:7px;padding:1px 5px;border-radius:2px;border:1px solid #1a2a1a;background:#030703}
+</style></head><body>
+<div id="wrap">
+<canvas id="c" width="680" height="300"></canvas>
+<div id="ui">
+ <div id="hud">
+  <div id="hud-l">
+   <div class="hs"><span class="hl">SURVIVOR</span><span class="hv" style="font-size:8px">KAI REYES</span></div>
+   <div class="hs"><span class="hl">HEALTH</span><div class="bar" id="hpw"><div class="hbar-fill" id="hpf" style="width:80%;background:#4ade80"></div></div></div>
+   <div class="hs"><span class="hl" id="hazlbl">UV EXPOSURE</span><div class="bar" id="hazw"><div class="hbar-fill" id="hazf" style="width:0%"></div></div></div>
+   <div class="hs"><span class="hl">TIME</span><div class="bar" id="timew"><div class="hbar-fill" id="timef" style="width:0%;background:#6060c0"></div></div></div>
+   <div class="hs"><span class="hl">HOPE</span><span class="hv" id="hv">0%</span></div>
+   <div class="hs"><span class="hl">ZONE</span><span class="hv" id="zv" style="font-size:8px"></span></div>
+   <div class="hs"><span class="hl">LOCATION</span><span class="hv" id="locv" style="font-size:7px;color:#9a9a9a">STREET</span></div>
+   <div class="hs"><span class="hl">DANGER</span><span class="hv" id="dangv" style="font-size:8px;color:#888">—</span></div>
+  </div>
+  <div style="display:flex;gap:4px">
+   <button class="cb" style="width:28px" onclick="cycleZone(-1)">◂</button>
+   <button class="cb" style="width:28px" onclick="cycleZone(1)">▸</button>
+  </div>
+ </div>
+ <div id="stbar"><div id="stloc"></div><div id="stxt">← → walk · SPACE jump · [E] enter/use · [F] start/advance/close dialogue · Food crates restore HP</div></div>
+ <div id="mbar"></div>
+ <div id="invbar"></div>
+ <div id="ctrlrow">
+  <button class="cb" style="width:32px" onpointerdown="K.l=true" onpointerup="K.l=false" onpointerleave="K.l=false">◂</button>
+  <button class="cb" style="width:42px" onpointerdown="K.up=true" onpointerup="K.up=false" onpointerleave="K.up=false">JUMP</button>
+  <button class="cb" style="width:32px" onpointerdown="K.r=true" onpointerup="K.r=false" onpointerleave="K.r=false">▸</button>
+  <button class="cb" style="width:46px;border-color:#2a5a2a;color:#5a9a5a" onclick="tryTalk()">[F] TALK</button>
+  <button class="cb" style="width:50px;border-color:#3ade70;color:#3ade70" onclick="tryInteract()">[E] USE</button>
+ </div>
+</div>
+</div>
+<script>
+const CV=document.getElementById('c'),CX=CV.getContext('2d');
+CX.imageSmoothingEnabled=false;
+const W=680,H=300,GY=H-64;
+const rnd=n=>Math.round(n);
+function px(x){return rnd(x-camX);}
+function hexRgb(h){return parseInt(h.slice(1,3),16)+','+parseInt(h.slice(3,5),16)+','+parseInt(h.slice(5,7),16);}
+function wrap(txt,max){const ws=txt.split(' ');const ls=[];let c='';ws.forEach(w=>{const t=c?(c+' '+w):w;if(t.length>max&&c){ls.push(c);c=w;}else c=t;});if(c)ls.push(c);return ls;}
+
+// DAY/NIGHT
+let dayPhase=0.08;const DAY_SPEED=0.00022;
+function isDay(){return dayPhase>0.2&&dayPhase<0.8;}
+function sunI(){if(!isDay())return 0;return Math.max(0,Math.min(1,1-Math.abs(dayPhase-0.5)/0.3));}
+function skyCol(){
+  const p=dayPhase;
+  if(p<0.15||p>0.85)return{top:'#020408',bot:'#040810',stars:true};
+  if(p<0.25){const t=(p-0.15)/0.1;return{top:`rgb(${rnd(2+30*t)},${rnd(4+20*t)},${rnd(8+10*t)})`,bot:`rgb(${rnd(60*t)},${rnd(30*t)},${rnd(20*t)})`,stars:t<0.5};}
+  if(p>0.75){const t=(p-0.75)/0.1;return{top:`rgb(${rnd(32-30*t)},${rnd(24-20*t)},${rnd(18-10*t)})`,bot:`rgb(${rnd(60-58*t)},${rnd(30-28*t)},${rnd(20-18*t)})`,stars:t>0.5};}
+  const n=Math.max(0,1-Math.abs(p-0.5)/0.25);
+  if(zI===0)return{top:`rgb(${rnd(26+n*20)},${rnd(14+n*8)},4)`,bot:`rgb(${rnd(46+n*30)},${rnd(26+n*14)},${rnd(8+n*4)})`,stars:false};
+  if(zI===1)return{top:`rgb(${rnd(4+n*6)},${rnd(8+n*10)},${rnd(14+n*20)})`,bot:`rgb(${rnd(8+n*12)},${rnd(14+n*16)},${rnd(28+n*30)})`,stars:false};
+  return{top:`rgb(${rnd(8+n*10)},${rnd(4+n*4)},${rnd(16+n*16)})`,bot:`rgb(${rnd(16+n*14)},${rnd(8+n*6)},${rnd(28+n*24)})`,stars:false};
+}
+
+// HAZARDS
+let hazLv=0,floodOn=false,floodT=0,floodWarn=false,floodWT=0,tox=0,floodRise=0;
+function hazI(){if(zI===0)return sunI();if(zI===1)return floodOn?1:0;if(zI===2)return Math.min(1,tox/100);return 0;}
+
+// GAME STATE
+const ST={hope:0,hp:80,inv:[],mDone:{},iDone:[[],[],[]]};
+let zI=0,tick=0,camX=0,inside=null,curRoom=0;
+let nearNpc=null,nearItem=null,nearDoor=null,nearFood=null;
+const K={l:false,r:false,up:false};
+let jUsed=false,roomCD=0,isDead=false;
+const P={x:180,y:0,vx:0,vy:0,w:14,h:26,onGround:false,facing:1,anim:0};
+let stars=[];for(let i=0;i<80;i++)stars.push({x:Math.random()*W,y:Math.random()*(H*.55),b:Math.random()});
+let smk=[],savedX=[180,180,180];
+
+// ═══════════════════════════════════════════════════════════
+// DIALOGUE STATE — completely decoupled from nearNpc
+// activeDlgNpc  : the NPC object currently in conversation
+// activeDlgIdx  : index of the NEXT line to show (0-based)
+// dlgVisible    : whether a bubble is currently on screen
+// ═══════════════════════════════════════════════════════════
+let activeDlgNpc = null;
+let activeDlgIdx = 0;
+let dlgVisible   = false;
+let dlgLines     = [];
+let dlgFact      = '';
+
+function openDialogue(npc){
+  activeDlgNpc = npc;
+  activeDlgIdx = 0;
+  dlgVisible   = false;
+  advanceDialogue();           // show first line immediately
+}
+function advanceDialogue(){
+  if(!activeDlgNpc) return;
+  if(activeDlgIdx >= activeDlgNpc.lines.length){
+    closeDialogue(); return;
+  }
+  const line = activeDlgNpc.lines[activeDlgIdx];
+  dlgLines   = wrap(line.txt, 40).slice(0,5);
+  dlgFact    = line.fact || '';
+  dlgVisible = true;
+  activeDlgIdx++;
+  document.getElementById('stxt').textContent = line.txt;
+  if(line.fact) document.getElementById('stloc').textContent='◈ FACT: '+line.fact.slice(0,80);
+  if(line.mission && !ST.mDone[line.mission.id]) completeMission(line.mission);
+}
+function closeDialogue(){
+  activeDlgNpc = null;
+  activeDlgIdx = 0;
+  dlgVisible   = false;
+  dlgLines     = [];
+  dlgFact      = '';
+}
+
+// THE ONLY DIALOGUE ENTRY POINT
+function tryTalk(){
+  if(isDead || inside) return;
+  if(dlgVisible && activeDlgNpc){
+    // Conversation already open — advance or close
+    advanceDialogue();
+  } else if(!dlgVisible && nearNpc){
+    // Start fresh conversation with nearby NPC
+    openDialogue(nearNpc);
+  }
+}
+
+// FOOD
+const ZONE_FOOD=[
+  [{wx:480,healed:false},{wx:1300,healed:false},{wx:2000,healed:false}],
+  [{wx:550,healed:false},{wx:1400,healed:false},{wx:2100,healed:false}],
+  [{wx:430,healed:false},{wx:1200,healed:false},{wx:1900,healed:false}],
+];
+
+// ZONE DATA
+const ZONES=[{
+  name:'ZONE SOLARIS',short:'SOLARIS',col:'#c8a46a',fog:'rgba(180,100,20,0.07)',
+  roadCol:'#3a3020',roadLine:'#5a4a30',swCol:'#4a3830',bCols:['#3a2818','#2e2010','#4a3020','#3a2614'],
+  intBg:'#120c06',intFloor:'#2a1a0a',intWall:'#1c1006',
+  story:'UV INDEX 71. DuPont produced ozone-destroying Freon for 20 years after their scientists confirmed the damage in 1974. Daylight on the street is lethal.',
+  items:[
+    {wx:340,lbl:'UV Goggles',col:'#f0c040',rwd:'UV Goggles',hope:8,story:'Military UV goggles. The world through them looks like a photo left in the sun for a decade.'},
+    {wx:1050,lbl:'Corp Memo',col:'#d4b060',rwd:'DuPont Files',hope:5,story:'DuPont 1974: "Ozone depletion confirmed. Continue production — profits outweigh liability risk."'},
+    {wx:1750,lbl:'Seed Tray',col:'#70b060',rwd:'UV-Safe Seeds',hope:6,story:'UV-resistant seed strains. Life finding a way.'},
+  ],
+  npcs:[
+    {wx:580,name:'DR. AMARA',role:'Atmospheric Scientist',em:'👩🏾‍🔬',col:'#f0c060',lines:[
+      {txt:'"The ozone hole above us is 12 million km² wide. DuPont\'s scientists confirmed this in 1974. They kept selling Freon for 20 more years."',fact:'DuPont lobbied the US Senate against CFC regulation while internally confirming ozone depletion. Memos surfaced only in the 1990s.'},
+      {txt:'"Every year of delay meant more damage. The hole will take until 2066 to close — if we stop all emissions today. That\'s the cost of their lies."',fact:'The Montreal Protocol (1987) is considered the most successful international environmental agreement. Ozone recovery proves global action works.'},
+      {txt:'"My atmospheric logger is on the university roof — Building B. That data maps where the thinning is worst. Bring it to me."',fact:'Ozone monitoring stations still operate globally. Data shows gradual recovery in some regions, faster damage in others.',mission:{id:'amara_log',lbl:'Retrieve atmo logger — University Lab',rwd:'Atmo Data',hope:10,story:'The logger blinks on the rooftop. Ozone thinning worst above old DuPont and Honeywell plant coordinates.'}},
+    ]},
+    {wx:1380,name:'MARCUS',role:'Ex-Plant Worker',em:'👷',col:'#e07040',lines:[
+      {txt:'"I worked the chemical plant 22 years. Every safety alarm got logged as a false positive. Management\'s orders."',fact:'Fewer than 25% of environmental whistleblowers receive full legal protection in the US. Many face NDAs and career destruction.'},
+      {txt:'"I found a 1978 internal report — our gas was destroying the atmosphere. Took it to management. Was fired next morning."',fact:'Corporate suppression of environmental data is well documented. Legal settlements often include NDAs preventing workers from speaking publicly.'},
+      {txt:'"The emission vault is in Building A. 40 years of the real numbers. Get them out."',fact:'60% of major petrochemical OSHA violations result in no meaningful corporate penalty.',mission:{id:'marcus_docs',lbl:'Retrieve emission records — Building A',rwd:'Falsified Records',hope:12,story:'40 years of falsified emission logs. Real readings crossed out and replaced with numbers safely below the legal limit.'}},
+    ]},
+  ],
+  buildings:[
+    {wx:80,w:100,h:160,lbl:'DERELICT PLANT',col:'#3a2010',dmg:.9,enterable:true,id:'bldA',tag:'Building A',rooms:[
+      {name:'Entrance Hall',desc:'Collapsed ceiling. UV-blackened walls. Security desk on its side.',items:[{lbl:'Security Badge',col:'#c8a040',rwd:'Security Badge',hope:3,story:'"T. HARRIS — ENVIRONMENTAL COMPLIANCE". The irony.'}]},
+      {name:'Records Vault',desc:'Filing cabinets, some burned. A safe in the corner sits open.',items:[{lbl:'Emission Records',col:'#d4b060',rwd:'Falsified Records',hope:10,story:'40 years of falsified logs. Every real reading crossed out.'}]},
+      {name:'Maintenance Access',desc:'Floor grate opens to Marcus\'s tunnel network.',items:[{lbl:'Tunnel Entrance',col:'#60a060',rwd:'Tunnel Map',hope:6,story:'Tunnels connect to three buildings and a sealed bunker.'}]},
+    ]},
+    {wx:900,w:90,h:140,lbl:'UNIVERSITY LAB',col:'#2e2010',dmg:.6,enterable:true,id:'bldB',tag:'Building B',rooms:[
+      {name:'Ground Floor Lab',desc:'Benches overturned. Equipment shattered. Monitors flicker on solar backup.',items:[{lbl:'Lab Notes',col:'#80c080',rwd:'Research Notes',hope:4,story:'"UV-B at ground level tripled. Skin cancer rates would be off the charts."'}]},
+      {name:'Roof Access',desc:'Rooftop bristling with antennae. The atmospheric logger blinks.',items:[{lbl:'Atmo Logger',col:'#f0c040',rwd:'Atmo Data',hope:10,story:'Ozone thinning worst above old DuPont and Honeywell factory coordinates.'}]},
+    ]},
+    {wx:1700,w:80,h:120,lbl:'FIELD HOSPITAL',col:'#3a2818',dmg:.4,enterable:true,id:'bldC',tag:'Building C',rooms:[
+      {name:'Treatment Ward',desc:'Cots with UV-burn patients wrapped in foil blankets.',items:[{lbl:'UV Burn Meds',col:'#d080a0',rwd:'Medical Supplies',hope:7,story:'Silvadene cream and UV bandaging. Small mercy.'}]},
+    ]},
+  ],
+},{
+  name:'AQUA DEPTHS',short:'DEPTHS',col:'#38bdf8',fog:'rgba(0,60,160,0.1)',
+  roadCol:'#0a1428',roadLine:'#1a3050',swCol:'#0a1830',bCols:['#081428','#0a1830','#081020','#0c1a34'],
+  intBg:'#03080e',intFloor:'#05101e',intWall:'#04090e',
+  story:'31 feet of water swallowed this city. ExxonMobil\'s own scientists predicted this in 1982. Flood surges strike without warning — get inside when the alarm sounds.',
+  items:[
+    {wx:380,lbl:'Carbon Buoy',col:'#30b0d0',rwd:'Buoy Beacon',hope:12,story:'Three carbon buoys deployed. 4.2kg CO₂ absorbed per day each.'},
+    {wx:1150,lbl:'Treaty Archive',col:'#80a8d0',rwd:'Treaty Files',hope:15,story:'Kyoto Protocol annotated: "US withdrawal recommended by API."'},
+    {wx:1800,lbl:'Flood Map',col:'#5090b0',rwd:'Flood Data',hope:8,story:'Pre-collapse projections accurate to within 2 feet. Data existed. Policy didn\'t.'},
+  ],
+  npcs:[
+    {wx:680,name:'DR. PRIYA',role:'Climate Hydrologist',em:'👩🏽‍💻',col:'#38bdf8',lines:[
+      {txt:'"ExxonMobil\'s 1982 internal model predicted this flooding within 3 feet. They buried it and spent $30M telling the public the science was uncertain."',fact:'A 2023 Harvard study confirmed ExxonMobil\'s models were accurate and deliberately hidden from public and policymakers.'},
+      {txt:'"The API coordinated a multi-decade campaign to cast doubt on climate science. Their own documents call it \'repositioning global warming as theory, not fact\'."',fact:'The Global Climate Coalition, funded by fossil fuel companies, spent millions on climate denial campaigns from 1989–2002.'},
+      {txt:'"The monitoring station inside the Civic Centre is still logging data. I need that drive — it proves the acceleration matched Exxon\'s suppressed models."',fact:'Sea level rise is accelerating: 3.7mm/year in 2020, triple the 1993 rate.',mission:{id:'priya_drive',lbl:'Recover data drive from Civic Centre',rwd:'Climate Proof',hope:14,story:'The drive is intact. The data matches Exxon\'s suppressed 1982 models exactly.'}},
+    ]},
+    {wx:1480,name:'OLD FELIX',role:'Former Harbor Master',em:'🧓🏻',col:'#6080a0',lines:[
+      {txt:'"I noticed the tides were wrong in 2029. Six inches too high. Filed a report. Told it was within normal variance. By 2035 it was three feet."',fact:'API spent approximately $750M opposing coastal climate legislation between 2010–2020.'},
+      {txt:'"The seawall project was recommended in 2031. Construction started in 2035 — four years too late because of lobbying. The city drowned in 2038."',fact:'Climate adaptation funding is consistently underprioritised. The cost of inaction is estimated at 5–10× the cost of prevention.'},
+      {txt:'"My grandson Ryo is in the east tower shelter. Red jacket. I haven\'t reached him in a week. Find him."',fact:'21.5 million people are displaced annually by weather-related events, per UNHCR.',mission:{id:'felix_ryo',lbl:'Find Ryo in the east tower',rwd:'Family Bond',hope:11,story:'You find Ryo in the flooded stairwell. Alive. You bring him back. Felix says nothing for a long time.'}},
+    ]},
+  ],
+  buildings:[
+    {wx:160,w:80,h:130,lbl:'CIVIC CENTRE',col:'#081428',dmg:.7,enterable:true,id:'bldD',tag:'Civic Bldg',rooms:[
+      {name:'Flooded Lobby',desc:'Waterline at the ceiling. Old civic murals half-submerged.',items:[{lbl:'Council Records',col:'#5080c0',rwd:'Council Docs',hope:5,story:'"Coastal protection proposal — REJECTED. API consultation fee: $2.4M."'}]},
+      {name:'Monitoring Station',desc:'Equipment room above waterline. Servers on battery backup.',items:[{lbl:'Climate Data Drive',col:'#38bdf8',rwd:'Climate Proof',hope:14,story:'The acceleration curve Exxon predicted in 1982 — and hid — is right here in the numbers.'}]},
+    ]},
+    {wx:960,w:90,h:150,lbl:'ROOFTOP SHELTER',col:'#0a1830',dmg:.3,enterable:true,id:'bldE',tag:'East Tower',rooms:[
+      {name:'Stairwell — Floor 8',desc:'A young man in a red jacket crouches in the corner.',items:[{lbl:'Help Ryo',col:'#80c0e0',rwd:'Family Bond',hope:11,story:'You help Ryo back. Felix grips his grandson\'s arm without speaking.'}]},
+      {name:'Survivor Cache',desc:'Supplies hidden behind a false wall.',items:[{lbl:'Supply Cache',col:'#70d090',rwd:'Medical Kit',hope:5,story:'Antibiotics, water tablets, and a hand-crank radio.'}]},
+    ]},
+    {wx:1640,w:100,h:180,lbl:'RESEARCH VESSEL',col:'#0c1830',dmg:.5,enterable:true,id:'bldF',tag:'Vessel',rooms:[
+      {name:'Ship Bridge',desc:'Navigation desk intact. Charts redrawn for the new coastline.',items:[{lbl:'Transmission Log',col:'#4090d0',rwd:'Radio Contact',hope:7,story:'Radio logs: settlements north and south are still active. People are organising.'}]},
+    ]},
+  ],
+},{
+  name:'ASHFALL',short:'ASHFALL',col:'#c084fc',fog:'rgba(80,20,160,0.12)',
+  roadCol:'#180a28',roadLine:'#2a1040',swCol:'#1a0a2a',bCols:['#180820','#12061a','#200a2c','#160818'],
+  intBg:'#08030f',intFloor:'#12061e',intWall:'#0a0412',
+  story:'Shell, BP and Chevron caused 71% of all global emissions since 1988. PM2.5 outside is 40× safe limits. Every second outdoors costs you health.',
+  items:[
+    {wx:320,lbl:'Air Filter',col:'#c084fc',rwd:'Filter Array',hope:10,story:'PM2.5 at 40× safe levels. You rebuild the stations. People stop coughing blood.'},
+    {wx:900,lbl:'Seed Vault',col:'#70c040',rwd:'Seed Collection',hope:12,story:'47 extinct plant species, alive underground. "Get them to soil."'},
+    {wx:1650,lbl:'Shutdown Key',col:'#f040a0',rwd:'Factory Silence',hope:20,story:'11 years of machine noise. Then silence. You cry without knowing why.'},
+  ],
+  npcs:[
+    {wx:540,name:'YUKI',role:'Environmental Lawyer',em:'👩🏻‍⚖️',col:'#c084fc',lines:[
+      {txt:'"Shell\'s 1988 internal report The Greenhouse Effect accurately predicted 1°C of warming by 2000 and warned of catastrophic consequences. The board suppressed it."',fact:'Shell\'s confidential 1988 climate report was obtained by journalists in 2018 via the Climate Files investigation.'},
+      {txt:'"They kept suppressing it for thirty years. Funded denial. Meanwhile the atmosphere kept warming. Meanwhile people kept dying. And now this."',fact:'As of 2024, over 2,000 climate lawsuits have been filed globally. Shell was ordered to cut emissions 45% by 2030.'},
+      {txt:'"The Vanguard legal archive — third floor, east factory — contains 40 years of falsified reports. Get them."',fact:'Corporate climate litigation is growing. Several landmark cases have established legal precedent for corporate liability.',mission:{id:'yuki_docs',lbl:'Retrieve Vanguard archive — East Factory',rwd:'Corp Evidence',hope:15,story:'"Forty years," Yuki says. Her hands shake. "They knew for forty years."'}},
+    ]},
+    {wx:1320,name:'CHEN BO',role:'Ex-Factory Foreman',em:'👨🏻‍🏭',col:'#8040c0',lines:[
+      {txt:'"19 years on this line. Safety alarms every day — logged as false positives on management orders. I kept the real logs. All 19 years of them."',fact:'60% of major OSHA petrochemical violations result in no meaningful corporate penalty.'},
+      {txt:'"The day the air turned, management had already evacuated. Two hours before the public warning. They always know before we do."',fact:'Internal communications from Bhopal, Texas City, and Deepwater Horizon show executives received early warnings hours before workers or the public.'},
+      {txt:'"North tower shutdown terminal — inside the main plant, access tunnel. Codes: 7-7-ZETA-4. The stacks are still running. Shut them down."',fact:'Industrial automation means facilities can run indefinitely without human oversight.',mission:{id:'chen_shutdown',lbl:'Access shutdown terminal — Main Plant',rwd:'Shutdown Codes',hope:18,story:'7-7-ZETA-4. The stacks go cold. Eleven years of machine hum fades. Silence.'}},
+    ]},
+  ],
+  buildings:[
+    {wx:90,w:110,h:190,lbl:'MAIN PLANT',col:'#180820',dmg:.85,enterable:true,id:'bldG',tag:'Main Plant',rooms:[
+      {name:'Production Floor',desc:'Machines running on autopilot. Chemical smell. Warning lights ignored for years.',items:[{lbl:'Override Panel',col:'#f040a0',rwd:'Partial Override',hope:6,story:'You disable three production lines. Three down — forty to go.'}]},
+      {name:'Chemical Storage',desc:'Leaking drums. Labels faded — RESTRICTED. CLASSIFIED.',items:[{lbl:'Exposure Report',col:'#d060e0',rwd:'Chemical Data',hope:5,story:'Real exposure data — every value above safe limits for 19 consecutive years. Logged officially as safe.'}]},
+      {name:'Access Tunnel',desc:'Low crawlspace behind a burst pipe. The shutdown terminal is here.',items:[{lbl:'Shutdown Terminal',col:'#c040f0',rwd:'Factory Silence',hope:18,story:'7-7-ZETA-4. The stacks go cold. Silence for the first time in eleven years.'}]},
+    ]},
+    {wx:840,w:90,h:160,lbl:'EAST FACTORY',col:'#160818',dmg:.7,enterable:true,id:'bldH',tag:'East Factory',rooms:[
+      {name:'Archive Vault — Floor 3',desc:'A fireproof safe, open. Files across the floor.',items:[{lbl:'Vanguard Archive',col:'#e060c0',rwd:'Corp Evidence',hope:15,story:'Falsified data, redacted studies, lobbying payment records back to 1981.'}]},
+      {name:'Worker Locker Room',desc:'Personal effects still here. Photos on locker doors.',items:[{lbl:'Worker Testimonies',col:'#9060d0',rwd:'Testimonies',hope:7,story:'Handwritten letters — symptoms, management pressure to stay silent, threats.'}]},
+    ]},
+    {wx:1580,w:80,h:140,lbl:'BOTANIST BUNKER',col:'#120616',dmg:.3,enterable:true,id:'bldI',tag:'Bunker',rooms:[
+      {name:'Underground Lab',desc:'Grow-lights, hydroponic trays, smell of soil and life.',items:[{lbl:'Seed Collection',col:'#70c040',rwd:'Seed Collection',hope:12,story:'"47 species extinct everywhere else. Get them to soil. Real soil."'}]},
+    ]},
+  ],
+}];
+
+const BG_BLDGS=[
+  [{wx:250,w:70,h:110,col:'#2e1a08',dmg:.8},{wx:420,w:55,h:90,col:'#3a2010',dmg:.7},{wx:640,w:80,h:130,col:'#2a1808',dmg:.9},{wx:750,w:50,h:100,col:'#3a2414',dmg:.6},{wx:1000,w:65,h:120,col:'#2e1a08',dmg:.85},{wx:1150,w:90,h:80,col:'#3a2010',dmg:.5},{wx:1400,w:60,h:140,col:'#2a1808',dmg:.75},{wx:1500,w:75,h:95,col:'#3a2414',dmg:.9},{wx:1600,w:55,h:110,col:'#2e1a08',dmg:.65},{wx:1850,w:80,h:125,col:'#3a2010',dmg:.8},{wx:2050,w:65,h:90,col:'#2a1808',dmg:.7},{wx:2200,w:85,h:135,col:'#3a2414',dmg:.9}],
+  [{wx:300,w:60,h:140,col:'#0a1828',dmg:.6},{wx:450,w:80,h:160,col:'#0c1a34',dmg:.8},{wx:620,w:55,h:120,col:'#081020',dmg:.7},{wx:780,w:70,h:145,col:'#0a1830',dmg:.5},{wx:1080,w:85,h:130,col:'#081428',dmg:.75},{wx:1200,w:60,h:155,col:'#0c1a34',dmg:.9},{wx:1380,w:75,h:110,col:'#081020',dmg:.6},{wx:1550,w:65,h:140,col:'#0a1830',dmg:.8},{wx:1720,w:80,h:125,col:'#0a1828',dmg:.7},{wx:1850,w:55,h:150,col:'#0c1a34',dmg:.85},{wx:2050,w:70,h:135,col:'#081020',dmg:.6},{wx:2200,w:90,h:120,col:'#0a1830',dmg:.9}],
+  [{wx:260,w:75,h:170,col:'#12061a',dmg:.9},{wx:440,w:60,h:140,col:'#200a2c',dmg:.8},{wx:650,w:85,h:155,col:'#160818',dmg:.7},{wx:790,w:65,h:180,col:'#180820',dmg:.95},{wx:1050,w:70,h:145,col:'#12061a',dmg:.75},{wx:1150,w:80,h:165,col:'#200a2c',dmg:.85},{wx:1420,w:55,h:130,col:'#160818',dmg:.6},{wx:1530,w:90,h:170,col:'#180820',dmg:.9},{wx:1710,w:65,h:150,col:'#12061a',dmg:.8},{wx:1880,w:80,h:140,col:'#200a2c',dmg:.7},{wx:2060,w:70,h:160,col:'#160818',dmg:.85},{wx:2250,w:75,h:145,col:'#180820',dmg:.9}],
+];
+
+let RUBBLE=[],POLES=[];
+
+function genLevel(){
+  const z=ZONES[zI];RUBBLE=[];POLES=[];smk=[];
+  hazLv=0;floodOn=false;floodT=0;floodWarn=false;floodWT=0;tox=0;floodRise=0;
+  for(let i=0;i<48;i++){const wx=(zI*1000+i*47+i*i*3)%2400;RUBBLE.push({wx,w:5+((i*13)%16),h:3+((i*7)%8),col:z.bCols[(i+zI)%4]+'88'});}
+  for(let i=0;i<14;i++){const ang=(((zI*13+i*7)%20)-10)*0.035;POLES.push({wx:50+i*185,broken:(zI*3+i)%3===0,ang});}
+  inside=null;curRoom=0;roomCD=0;
+  P.x=savedX[zI];P.y=GY-P.h;P.vx=0;P.vy=0;
+  camX=Math.max(0,Math.min(2600-W,P.x-W/3));
+}
+
+// FURNITURE
+function furn(n){
+  n=n.toLowerCase();
+  if(n.includes('ward')||n.includes('treatment'))return[{t:'bed',x:.1,col:'#7a8a8a'},{t:'bed',x:.32,col:'#8a9a9a',ov:true},{t:'drip',x:.52,col:'#a0a080'},{t:'cab',x:.7,col:'#6a7a6a',brk:true},{t:'xray',x:.86,col:'#5a6a5a'}];
+  if(n.includes('lab')||n.includes('floor lab'))return[{t:'bench',x:.1,col:'#4a6a5a',brk:true},{t:'micro',x:.27,col:'#7a8a7a'},{t:'pc',x:.47,col:'#4a5a6a',brk:true},{t:'cab',x:.65,col:'#5a6a5a',brk:true},{t:'srv',x:.82,col:'#4a5a4a'}];
+  if(n.includes('vault')||n.includes('records')||n.includes('archive'))return[{t:'desk',x:.08,col:'#6a5a3a'},{t:'cab',x:.26,col:'#5a4a3a'},{t:'cab',x:.4,col:'#5a4a3a',brk:true},{t:'chair',x:.55,col:'#4a3a2a',ov:true},{t:'safe',x:.7,col:'#3a3a3a',open:true},{t:'desk',x:.85,col:'#5a4a3a',brk:true}];
+  if(n.includes('production')||n.includes('storage'))return[{t:'mach',x:.08,col:'#3a3a4a',spark:true},{t:'drum',x:.28,col:'#6a4a2a'},{t:'drum',x:.37,col:'#5a3a1a'},{t:'conv',x:.54,col:'#4a4a3a',brk:true},{t:'tank',x:.76,col:'#3a4a3a'}];
+  if(n.includes('lobby')||n.includes('entrance')||n.includes('hall'))return[{t:'desk',x:.09,col:'#5a5a4a',brk:true},{t:'chair',x:.28,col:'#4a3a3a'},{t:'plant',x:.48,col:'#3a5a3a'},{t:'sign',x:.65,col:'#4a4a4a'},{t:'cab',x:.82,col:'#5a4a3a',brk:true}];
+  if(n.includes('bridge'))return[{t:'pc',x:.15,col:'#3a4a5a'},{t:'pc',x:.38,col:'#4a5a6a'},{t:'chair',x:.58,col:'#2a3a4a'},{t:'cab',x:.75,col:'#3a4a4a'}];
+  if(n.includes('roof')||n.includes('antenna'))return[{t:'ant',x:.2,col:'#5a5a5a'},{t:'srv',x:.5,col:'#3a4a3a'},{t:'bench',x:.74,col:'#4a4a3a',brk:true}];
+  if(n.includes('shelter')||n.includes('stairwell')||n.includes('bunker')||n.includes('underground'))return[{t:'bed',x:.15,col:'#4a4a3a'},{t:'cab',x:.42,col:'#5a4a3a'},{t:'lant',x:.62,col:'#c0a040',lit:true},{t:'chair',x:.8,col:'#3a3a2a'}];
+  if(n.includes('locker'))return[{t:'lock',x:.1,col:'#4a4a5a'},{t:'lock',x:.22,col:'#4a4a5a',brk:true},{t:'bench',x:.46,col:'#3a3a3a'},{t:'lock',x:.68,col:'#4a4a5a'},{t:'lock',x:.8,col:'#4a4a5a',brk:true}];
+  if(n.includes('flooded'))return[{t:'desk',x:.1,col:'#2a3a4a',brk:true},{t:'chair',x:.35,col:'#1a2a3a',ov:true},{t:'cab',x:.6,col:'#2a3a4a',brk:true},{t:'sign',x:.8,col:'#2a3a4a'}];
+  if(n.includes('tunnel')||n.includes('access'))return[{t:'drum',x:.2,col:'#3a3a2a'},{t:'bench',x:.5,col:'#3a3a2a',brk:true},{t:'tank',x:.75,col:'#3a3a3a'}];
+  return[{t:'desk',x:.2,col:'#5a4a3a',brk:true},{t:'chair',x:.5,col:'#3a3a2a',ov:true},{t:'cab',x:.75,col:'#4a4a3a'}];
+}
+function dF(f,fy){
+  const bx=rnd(f.x*W),c=f.col;
+  if(f.t==='bed'){if(f.ov){CX.fillStyle=c;CX.fillRect(bx-2,fy-20,50,8);CX.fillStyle='#7a8a9a';CX.fillRect(bx-4,fy-22,8,22);CX.fillRect(bx+40,fy-22,8,22);}else{CX.fillStyle=c;CX.fillRect(bx,fy-14,48,14);CX.fillStyle='#9aacac';CX.fillRect(bx+2,fy-16,44,6);CX.fillStyle='#7a8a8a';CX.fillRect(bx-2,fy-20,6,20);CX.fillRect(bx+44,fy-20,6,20);}}
+  else if(f.t==='drip'){CX.fillStyle='#8a8a7a';CX.fillRect(bx+4,fy-50,2,50);CX.fillRect(bx,fy-52,10,4);CX.fillStyle='rgba(180,200,180,.5)';CX.fillRect(bx+3,fy-48,4,16);}
+  else if(f.t==='cab'){const h=f.brk?32:44;CX.fillStyle=c;CX.fillRect(bx,fy-h,28,h);if(f.brk){CX.fillStyle='rgba(0,0,0,.5)';CX.fillRect(bx+6,fy-h+4,16,h-8);}else{CX.fillStyle='rgba(0,0,0,.3)';CX.fillRect(bx+2,fy-42,24,18);CX.fillRect(bx+2,fy-20,24,16);}}
+  else if(f.t==='micro'){CX.fillStyle=c;CX.fillRect(bx+6,fy-36,6,36);CX.fillRect(bx,fy-10,18,8);CX.fillRect(bx+4,fy-38,10,6);CX.fillStyle='#9aaaba';CX.fillRect(bx+7,fy-44,4,8);}
+  else if(f.t==='pc'){CX.fillStyle=c;CX.fillRect(bx,fy-38,34,26);CX.fillStyle=f.brk?'#1a1a1a':'rgba(0,200,80,.12)';CX.fillRect(bx+2,fy-36,30,22);if(!f.brk){CX.fillStyle='rgba(0,200,80,.4)';CX.font='5px monospace';CX.fillText('ERR',bx+4,fy-22);}CX.fillStyle=c;CX.fillRect(bx+10,fy-12,14,6);CX.fillRect(bx+5,fy-6,24,6);}
+  else if(f.t==='srv'){CX.fillStyle=c;CX.fillRect(bx,fy-60,24,60);for(let r=0;r<5;r++){CX.fillStyle='rgba(0,0,0,.4)';CX.fillRect(bx+2,fy-56+r*11,20,9);CX.fillStyle=r%2?'rgba(0,200,80,.6)':'rgba(200,0,0,.4)';CX.fillRect(bx+18,fy-53+r*11,3,3);}}
+  else if(f.t==='bench'){CX.fillStyle=c;CX.fillRect(bx,fy-20,54,8);CX.fillStyle=c+'88';CX.fillRect(bx+2,fy-12,6,12);CX.fillRect(bx+46,fy-12,6,12);}
+  else if(f.t==='desk'){CX.fillStyle=c;CX.fillRect(bx,fy-22,46,6);CX.fillStyle=c+'88';CX.fillRect(bx+2,fy-16,6,16);CX.fillRect(bx+38,fy-16,6,16);}
+  else if(f.t==='chair'){if(f.ov){CX.fillStyle=c;CX.save();CX.translate(bx+10,fy-4);CX.rotate(.9);CX.fillRect(0,-28,16,5);CX.fillRect(0,-12,16,12);CX.restore();}else{CX.fillStyle=c;CX.fillRect(bx+2,fy-28,16,5);CX.fillRect(bx,fy-24,20,14);CX.fillStyle=c+'88';CX.fillRect(bx+2,fy-10,4,10);CX.fillRect(bx+14,fy-10,4,10);}}
+  else if(f.t==='safe'){CX.fillStyle='#3a3a3a';CX.fillRect(bx,fy-36,30,36);if(f.open){CX.fillStyle='#1a1a1a';CX.fillRect(bx+2,fy-33,18,30);}else{CX.fillStyle='#5a5a5a';CX.beginPath();CX.arc(bx+15,fy-19,5,0,Math.PI*2);CX.fill();}}
+  else if(f.t==='mach'){CX.fillStyle=c;CX.fillRect(bx,fy-54,40,54);CX.fillStyle='rgba(0,0,0,.4)';CX.fillRect(bx+4,fy-50,32,30);if(f.spark&&tick%12<6){CX.fillStyle='rgba(255,200,0,.8)';for(let s=0;s<4;s++)CX.fillRect(rnd(bx+8+Math.random()*28),rnd(fy-52+Math.random()*30),2,2);}CX.fillStyle='rgba(200,100,0,.5)';CX.fillRect(bx+6,fy-46,6,6);}
+  else if(f.t==='drum'){CX.fillStyle=c;CX.fillRect(bx,fy-32,20,32);CX.fillStyle='rgba(0,0,0,.2)';CX.fillRect(bx,fy-32,20,3);CX.fillRect(bx,fy-22,20,2);CX.fillStyle='rgba(255,100,0,.15)';CX.fillRect(bx,fy-10,20,10);}
+  else if(f.t==='conv'){CX.fillStyle=c;CX.fillRect(bx,fy-20,70,8);CX.fillStyle='#2a2a2a';CX.fillRect(bx-4,fy-22,10,12);CX.fillRect(bx+64,fy-22,10,12);for(let s=0;s<7;s++)CX.fillRect(bx+s*10,fy-20,2,8);}
+  else if(f.t==='tank'){CX.fillStyle=c;CX.fillRect(bx+4,fy-50,24,46);CX.fillStyle=c+'88';CX.beginPath();CX.arc(bx+16,fy-50,12,Math.PI,0);CX.fill();}
+  else if(f.t==='plant'){CX.fillStyle='#3a2a1a';CX.fillRect(bx+6,fy-24,10,24);CX.fillStyle='#2a1808';CX.save();CX.translate(bx+11,fy-30);CX.rotate(-.3);CX.fillRect(0,-16,2,16);CX.rotate(.6);CX.fillRect(0,-12,2,12);CX.restore();}
+  else if(f.t==='xray'){CX.fillStyle='#4a5a4a';CX.fillRect(bx,fy-60,30,60);CX.fillStyle='rgba(100,120,140,.3)';CX.fillRect(bx+2,fy-56,26,52);}
+  else if(f.t==='ant'){CX.fillStyle='#5a5a5a';CX.fillRect(bx+6,fy-60,4,60);CX.fillRect(bx,fy-55,16,4);CX.fillRect(bx+2,fy-45,12,3);CX.fillStyle=tick%30<15?'rgba(255,50,50,.8)':'rgba(255,50,50,.2)';CX.fillRect(bx+7,fy-62,4,4);}
+  else if(f.t==='sign'){CX.fillStyle='#4a4a3a';CX.save();CX.translate(bx+5,fy-6);CX.rotate(1.2);CX.fillRect(0,-40,40,10);CX.restore();}
+  else if(f.t==='lant'){CX.fillStyle='#5a5a3a';CX.fillRect(bx+4,fy-24,12,24);if(f.lit){CX.fillStyle='rgba(255,200,60,.6)';CX.fillRect(bx+2,fy-22,16,20);}CX.fillStyle='#4a4a3a';CX.fillRect(bx+3,fy-26,14,4);}
+  else if(f.t==='lock'){CX.fillStyle=c;CX.fillRect(bx,fy-44,18,44);if(f.brk){CX.fillStyle='rgba(0,0,0,.5)';CX.fillRect(bx+1,fy-42,16,40);}else{CX.fillStyle='rgba(255,255,255,.1)';CX.fillRect(bx+7,fy-24,4,4);}}
+}
+
+function dFood(wx,healed){
+  const sx=px(wx);if(sx<-20||sx>W+20)return;
+  if(healed){CX.fillStyle='rgba(50,80,50,.3)';CX.fillRect(sx-2,GY-22,24,22);CX.fillStyle='#2a4a2a';CX.font='5px monospace';CX.textAlign='center';CX.fillText('EMPTY',sx+10,GY-8);CX.textAlign='left';return;}
+  const bob=Math.sin(tick*.07)*2;
+  CX.fillStyle='#5a4a20';CX.fillRect(sx,GY-20+bob,20,20);CX.fillStyle='#4a3818';CX.fillRect(sx+2,GY-20+bob,16,3);CX.fillRect(sx,GY-12+bob,20,2);
+  CX.fillStyle='rgba(100,180,60,.6)';CX.fillRect(sx+6,GY-16+bob,8,8);
+  CX.fillStyle='rgba(100,200,60,'+(0.12+.08*Math.sin(tick*.1))+')';CX.fillRect(sx-4,GY-26+bob,28,28);
+  CX.fillStyle='#6a8a3a';CX.font='bold 6px monospace';CX.textAlign='center';CX.fillText('+HP',sx+10,GY-24+bob);CX.textAlign='left';
+}
+
+function dSky(){
+  const sc=skyCol();const g=CX.createLinearGradient(0,0,0,H);g.addColorStop(0,sc.top);g.addColorStop(1,sc.bot);CX.fillStyle=g;CX.fillRect(0,0,W,H);
+  if(sc.stars){const al=dayPhase<0.2?(0.2-dayPhase)/.1:(dayPhase-0.8)/.15;stars.forEach(s=>{CX.globalAlpha=Math.min(1,al)*s.b*(0.5+0.5*Math.sin(tick*.02+s.x));CX.fillStyle='#fff';CX.fillRect(rnd(s.x),rnd(s.y),1,1);});CX.globalAlpha=1;}
+  if(isDay()){const t=(dayPhase-0.2)/0.6;const sx=rnd(W*.1+W*.8*t);const sy=rnd(50-Math.sin(t*Math.PI)*40);const si=sunI();if(zI===0){CX.fillStyle='rgba(240,120,10,'+(si*.15)+')';CX.fillRect(sx-35,sy-35,70,70);CX.fillStyle='rgba(240,140,20,'+(si*.28)+')';CX.fillRect(sx-20,sy-20,40,40);CX.fillStyle='#f0a020';CX.fillRect(sx-10,sy-10,20,20);}else{CX.fillStyle='rgba(200,210,230,'+(si*.2)+')';CX.fillRect(sx-12,sy-12,24,24);}}
+  else{const mt=(dayPhase<0.2?dayPhase+0.2:(dayPhase-0.8))/0.4;CX.fillStyle='rgba(200,210,230,.7)';CX.fillRect(rnd(W*.1+W*.8*mt)-8,rnd(40-Math.sin(mt*Math.PI)*30)-8,16,16);}
+  CX.fillStyle=ZONES[zI].fog;CX.fillRect(0,0,W,H);
+  if(!isDay()){const na=dayPhase<0.2?(0.2-dayPhase)/.08:(dayPhase-0.8)/.07;CX.fillStyle='rgba(0,0,20,'+Math.min(0.55,na*.55)+')';CX.fillRect(0,0,W,H);}
+}
+
+function dBS(b,sx,z){
+  CX.fillStyle=b.col||z.bCols[0];CX.fillRect(sx,GY-b.h,b.w,b.h);
+  const rows=Math.floor(b.h/22),cols=Math.floor((b.w-8)/18);
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const wx=sx+c*18+5,wy=GY-b.h+r*22+6;const brk=b.dmg>.6&&((r+c+zI)%3===0);CX.fillStyle=brk?'rgba(0,0,0,.75)':'rgba(0,0,0,.5)';CX.fillRect(rnd(wx),rnd(wy),10,13);}
+  if(b.dmg>.75){CX.fillStyle=b.col||z.bCols[0];CX.beginPath();CX.moveTo(sx+b.w-20,GY-b.h*.4);CX.lineTo(sx+b.w+15,GY);CX.lineTo(sx+b.w-25,GY);CX.fill();}
+  CX.fillStyle='rgba(0,0,0,.22)';CX.fillRect(sx,GY-b.h,2,b.h);
+}
+
+function dBldgs(){
+  const z=ZONES[zI];
+  BG_BLDGS[zI].forEach(b=>{const sx=px(b.wx);if(sx+b.w<-10||sx>W+10)return;dBS(b,sx,z);});
+  z.buildings.forEach(b=>{
+    const sx=px(b.wx);if(sx+b.w<-10||sx>W+10)return;dBS(b,sx,z);
+    const dx=sx+rnd(b.w/2)-8;CX.fillStyle='#000';CX.fillRect(dx,GY-22,16,22);CX.fillStyle=z.col+'bb';CX.fillRect(dx,GY-22,16,2);
+    if(nearDoor&&nearDoor.id===b.id){CX.fillStyle='rgba('+hexRgb(z.col)+',.14)';CX.fillRect(dx-6,GY-32,28,34);CX.fillStyle=z.col;CX.font='bold 6px monospace';CX.textAlign='center';CX.fillText('[E] ENTER',rnd(sx+b.w/2),GY-36);CX.fillText(b.tag,rnd(sx+b.w/2),GY-27);CX.textAlign='left';}
+    CX.fillStyle=z.col+'88';CX.font='5px monospace';CX.textAlign='center';CX.fillText(b.lbl,rnd(sx+b.w/2),GY-b.h-4);CX.textAlign='left';
+  });
+}
+
+function dRoad(){
+  const z=ZONES[zI];CX.fillStyle=z.swCol;CX.fillRect(0,GY-8,W,8);CX.fillStyle=z.roadCol;CX.fillRect(0,GY,W,64);
+  if(isDay()&&zI===1){CX.fillStyle='rgba(0,60,140,.2)';CX.fillRect(0,GY+20,W,44);}
+  for(let i=0;i<20;i++){const lx=((i*80-camX*.9)%900+900)%900;CX.fillStyle=z.roadLine;CX.fillRect(rnd(lx),GY+28,34,4);}
+  CX.fillStyle=z.swCol;CX.fillRect(0,GY,W,3);
+  RUBBLE.forEach(rb=>{const sx=px(rb.wx);if(sx<-20||sx>W+20)return;CX.fillStyle=rb.col;CX.fillRect(rnd(sx),GY-rb.h,rb.w,rb.h);});
+  POLES.forEach(p=>{const sx=px(p.wx);if(sx<-10||sx>W+10)return;CX.save();CX.translate(sx,GY-2);CX.rotate(p.ang);CX.fillStyle='#4a3a28';CX.fillRect(-2,-55,4,55);if(!p.broken){CX.fillStyle='#5a4a38';CX.fillRect(-14,-56,28,4);}else{CX.save();CX.rotate(.85);CX.fillStyle='#4a3828';CX.fillRect(0,-22,3,22);CX.restore();}CX.restore();});
+}
+
+function dHazards(){
+  if(zI===1){const wy=GY+4-floodRise;for(let l=0;l<3;l++){const wt=tick*.03+l*1.1;CX.fillStyle='rgba('+(10+l*5)+','+(60+l*20)+','+(140+l*20)+','+(0.35-l*.07)+')';CX.beginPath();CX.moveTo(0,wy+l*2);for(let x=0;x<=W;x+=12)CX.lineTo(x,wy+l*2+Math.sin(x*.025+wt)*4);CX.lineTo(W,H);CX.lineTo(0,H);CX.closePath();CX.fill();}if(floodWarn){const a=Math.abs(Math.sin(tick*.1))*.4;CX.fillStyle='rgba(0,80,200,'+a+')';CX.fillRect(0,0,W,H);}}
+  if(zI===2){const tx=tox/100;CX.fillStyle='rgba(60,10,120,'+(0.04+tx*.12)+')';CX.fillRect(0,0,W,H);if(tick%5===0&&!inside)smk.push({x:Math.random()*W,y:GY-20,vx:(Math.random()-.5)*.8,vy:-(Math.random()*.5+.1),life:.6,col:'rgba('+(80+tx*60)+',10,'+(120+tx*60)+',.55)',s:4+Math.random()*5});if(tick%10===0)ZONES[zI].buildings.filter(b=>b.h>130).slice(0,5).forEach(b=>{smk.push({x:px(b.wx+b.w/2),y:GY-b.h-5,vx:(Math.random()-.5)*.6,vy:-(Math.random()*.7+.3),life:.7,col:'rgba(70,10,110,.5)',s:8});});smk=smk.filter(s=>s.life>0);smk.forEach(s=>{CX.globalAlpha=s.life*.6;CX.fillStyle=s.col;const sz=rnd(s.s*s.life);CX.fillRect(rnd(s.x),rnd(s.y),sz,sz);s.x+=s.vx;s.y+=s.vy;s.life-=.02;});CX.globalAlpha=1;CX.fillStyle='rgba(20,0,40,'+(tx*.25)+')';CX.fillRect(0,0,W,H);}
+  if(zI===0&&isDay()){const si=sunI();for(let r=0;r<4;r++){const rx=((r*170+tick*.25)%W+W)%W;CX.fillStyle='rgba(255,160,20,'+(si*.05)+')';for(let y=0;y<GY;y+=9)CX.fillRect(rx+rnd(Math.sin(y*.02)*3),y,2,7);}}
+}
+
+function dItems(){
+  const z=ZONES[zI];
+  z.items.forEach((obj,i)=>{if(ST.iDone[zI][i])return;const sx=px(obj.wx);if(sx<-20||sx>W+20)return;const bob=Math.sin(tick*.08)*3;CX.fillStyle='rgba('+hexRgb(obj.col)+','+(0.3+.25*Math.sin(tick*.09))+')';CX.fillRect(rnd(sx-10),GY-34+bob,20,4);CX.fillStyle=obj.col;CX.fillRect(rnd(sx-6),GY-30+bob,12,16);CX.fillStyle='rgba(255,255,255,.35)';CX.fillRect(rnd(sx-5),GY-29+bob,4,5);if(nearItem&&nearItem.iIdx===i){CX.fillStyle=obj.col;CX.font='bold 6px monospace';CX.textAlign='center';CX.fillText('[E] '+obj.lbl,rnd(sx),GY-38+bob);CX.textAlign='left';}});
+  ZONE_FOOD[zI].forEach((f,fi)=>{dFood(f.wx,f.healed);if(!f.healed&&nearFood&&nearFood.fi===fi){const sx=px(f.wx);CX.fillStyle='#4ade80';CX.font='bold 6px monospace';CX.textAlign='center';CX.fillText('[E] EAT +25HP',sx+10,GY-30+Math.sin(tick*.07)*2);CX.textAlign='left';}});
+}
+
+function dNpcs(){
+  const z=ZONES[zI];
+  z.npcs.forEach((npc,ni)=>{
+    const sx=px(npc.wx);if(sx<-20||sx>W+20)return;const bob=Math.sin(tick*.07+ni*1.4)*1.5;
+    CX.fillStyle='rgba(0,0,0,.2)';CX.fillRect(rnd(sx-8),GY-2,16,3);
+    CX.fillStyle='#2a1a0a';CX.fillRect(rnd(sx-7),GY-28+bob,14,28);CX.fillStyle=npc.col+'44';CX.fillRect(rnd(sx-7),GY-26+bob,14,18);
+    CX.fillStyle='#d4a07a';CX.fillRect(rnd(sx-5),GY-36+bob,10,10);CX.fillStyle='#2a1810';CX.fillRect(rnd(sx-5),GY-38+bob,10,5);
+    CX.fillStyle='#2a2018';CX.fillRect(rnd(sx-6),GY-10+bob,5,10);CX.fillRect(rnd(sx+1),GY-10+bob,5,10);
+    const isActive = activeDlgNpc && activeDlgNpc.wx===npc.wx;
+    const isNear   = nearNpc && nearNpc.wx===npc.wx;
+    CX.fillStyle=(isActive||isNear)?npc.col:npc.col+'88';
+    CX.font='bold 6px monospace';CX.textAlign='center';CX.fillText(npc.name,rnd(sx),GY-44+bob);
+    if(isActive&&dlgVisible){
+      const more=activeDlgIdx<activeDlgNpc.lines.length;
+      CX.fillStyle=npc.col;CX.fillText(more?'[F] CONTINUE':'[F] CLOSE',rnd(sx),GY-54+bob);
+    } else if(isNear&&!dlgVisible){
+      CX.fillStyle=npc.col;CX.fillText('[F] TALK',rnd(sx),GY-54+bob);
+    }
+    CX.textAlign='left';CX.font='9px monospace';CX.fillText(npc.em,rnd(sx-5),GY-38+bob);
+  });
+}
+
+function dDlg(){
+  if(!dlgVisible||!activeDlgNpc)return;
+  const npc=activeDlgNpc;
+  const bw=Math.min(260,W-14);const bh=dlgLines.length*13+22+(dlgFact?18:0);
+  const nsx=px(npc.wx);const bsx=Math.max(bw/2+6,Math.min(W-bw/2-6,nsx));
+  const bx=rnd(bsx-bw/2);const by=Math.max(4,GY-110-bh);
+  CX.fillStyle='rgba(2,8,2,.97)';CX.fillRect(bx,by,bw,bh);
+  CX.strokeStyle=npc.col;CX.lineWidth=1.5;CX.strokeRect(bx,by,bw,bh);
+  const tx=Math.max(bx+8,Math.min(bx+bw-8,nsx));
+  CX.fillStyle='rgba(2,8,2,.97)';CX.beginPath();CX.moveTo(tx-5,by+bh);CX.lineTo(tx,GY-72);CX.lineTo(tx+5,by+bh);CX.fill();
+  CX.strokeStyle=npc.col;CX.lineWidth=1;CX.beginPath();CX.moveTo(tx-5,by+bh);CX.lineTo(tx,GY-72);CX.lineTo(tx+5,by+bh);CX.stroke();
+  CX.fillStyle=npc.col;CX.font='bold 6px monospace';CX.fillText(npc.name,bx+5,by+10);
+  const more=activeDlgIdx<npc.lines.length;
+  CX.fillStyle='rgba(255,255,255,.25)';CX.font='5px monospace';CX.fillText(more?'▸[F] next':'✕[F] close',bx+bw-64,by+10);
+  CX.fillStyle='#8aba8a';CX.font='6px monospace';dlgLines.forEach((l,i)=>CX.fillText(l,bx+5,by+22+i*13));
+  if(dlgFact){CX.fillStyle='rgba(40,70,40,.7)';CX.fillRect(bx,by+bh-18,bw,18);CX.fillStyle='#5a9a5a';CX.font='5px monospace';CX.fillText('◈ '+dlgFact.slice(0,60)+(dlgFact.length>60?'…':''),bx+4,by+bh-6);}
+}
+
+const DZ=30,DCD=40;
+function dRoomDoors(bld,ri,FY){
+  const z=ZONES[zI];const hp=ri>0;const hn=ri<bld.rooms.length-1;
+  if(hp){const at=P.x<DZ;CX.fillStyle='#000';CX.fillRect(0,FY-50,14,50);CX.fillStyle=at?z.col:z.col+'55';CX.fillRect(0,FY-50,3,50);CX.fillRect(0,FY-50,14,3);CX.fillStyle=at?z.col:z.col+'44';CX.font='bold 6px monospace';CX.textAlign='center';CX.fillText(at?'◂ PREV':'◂',7,FY-8);if(at)CX.fillText(bld.rooms[ri-1].name.slice(0,9),7,FY-46);CX.textAlign='left';}
+  if(hn){const at=P.x+P.w>W-DZ;CX.fillStyle='#000';CX.fillRect(W-14,FY-50,14,50);CX.fillStyle=at?z.col:z.col+'55';CX.fillRect(W-3,FY-50,3,50);CX.fillRect(W-14,FY-50,14,3);CX.fillStyle=at?z.col:z.col+'44';CX.font='bold 6px monospace';CX.textAlign='center';CX.fillText(at?'NEXT ▸':'▸',W-7,FY-8);if(at)CX.fillText(bld.rooms[ri+1].name.slice(0,9),W-7,FY-46);CX.textAlign='left';}
+  if(!hp){const at=P.x<DZ;CX.fillStyle='#000';CX.fillRect(0,FY-50,14,50);CX.fillStyle=at?'#4ade80':'#4ade8055';CX.fillRect(0,FY-50,3,50);CX.fillRect(0,FY-50,14,3);CX.fillStyle=at?'#4ade80':'#4ade8066';CX.font='bold 5px monospace';CX.textAlign='center';CX.fillText(at?'[E]EXIT':'OUT',7,FY-8);CX.textAlign='left';}
+  if(!hn){CX.fillStyle='rgba(0,0,0,.4)';CX.fillRect(W-14,FY-50,14,50);}
+}
+
+function dInterior(){
+  const z=ZONES[zI];const bld=inside;const room=bld.rooms[curRoom];const FY=H-50;
+  CX.fillStyle=z.intBg||'#080808';CX.fillRect(0,0,W,H);
+  CX.fillStyle=z.intWall||'#0c0c0c';for(let y=0;y<FY-10;y+=32)for(let x=0;x<W;x+=44){CX.fillRect(x,y,43,31);CX.fillStyle='rgba(0,0,0,.28)';CX.fillRect(x,y+31,44,1);CX.fillRect(x+43,y,1,32);CX.fillStyle=z.intWall||'#0c0c0c';}
+  CX.fillStyle='rgba(0,0,0,.5)';CX.fillRect(0,0,W,10);CX.fillStyle=z.intFloor||'#141414';CX.fillRect(0,FY,W,H-FY);CX.fillStyle='rgba(0,0,0,.14)';for(let x=0;x<W;x+=36)CX.fillRect(x,FY,1,H-FY);
+  const sc=skyCol();for(let i=0;i<3;i++){const wx=60+i*230;CX.fillStyle=sc.top;CX.fillRect(wx,18,64,80);CX.fillStyle='rgba(0,0,0,.6)';CX.fillRect(wx,18,3,80);CX.fillRect(wx+61,18,3,80);CX.fillRect(wx,18,64,3);CX.fillStyle='rgba(0,0,0,.4)';CX.fillRect(wx+30,18,2,40);CX.fillRect(wx,50,64,2);}
+  CX.fillStyle='rgba(0,0,0,.38)';for(let i=0;i<8;i++)CX.fillRect(30+i*82,FY-3,30+Math.cos(i)*14,3);
+  furn(room.name).forEach(f=>dF(f,FY));
+  const tot=room.items.length;
+  room.items.forEach((it,i)=>{
+    const rid=inside.id+'_'+curRoom+'_'+i;const sp=(W-160)/(tot+1);const ix=80+sp*(i+1);
+    if(ST.mDone[rid]){CX.fillStyle='rgba(50,80,50,.4)';CX.fillRect(ix-8,FY-40,70,36);CX.fillStyle='#3a6a3a';CX.font='bold 6px monospace';CX.fillText('✓ COLLECTED',ix-4,FY-20);return;}
+    const bob=Math.sin(tick*.1+i)*3;CX.fillStyle='rgba('+hexRgb(it.col)+',.28)';CX.fillRect(ix-10,FY-40+bob,54,4);CX.fillStyle=it.col;CX.fillRect(ix,FY-36+bob,34,20);CX.fillStyle='rgba(255,255,255,.22)';CX.fillRect(ix,FY-36+bob,12,8);CX.fillStyle='rgba(0,0,0,.7)';CX.font='bold 5px monospace';CX.fillText(it.lbl,ix+1,FY-12+bob);
+    if(Math.abs(P.x+P.w/2-(ix+17))<52){CX.fillStyle=it.col;CX.font='bold 7px monospace';CX.textAlign='center';CX.fillText('[E] TAKE',ix+17,FY-44+bob);CX.textAlign='left';}
+  });
+  if(zI===2&&tick%8===0)smk.push({x:Math.random()*W,y:FY-10,vx:(Math.random()-.5)*.5,vy:-(Math.random()*.4+.2),life:.6,col:'rgba(60,10,100,.5)',s:7});
+  if(zI===1&&tick%4===0&&Math.random()>.65)smk.push({x:Math.random()*W,y:10,vx:0,vy:1.5,life:.85,col:'rgba(20,80,160,.5)',s:2});
+  smk=smk.filter(s=>s.life>0);smk.forEach(s=>{CX.globalAlpha=s.life*.55;CX.fillStyle=s.col;const sz=rnd(s.s*s.life);CX.fillRect(rnd(s.x),rnd(s.y),sz,sz);s.x+=s.vx;s.y+=s.vy;s.life-=.022;});CX.globalAlpha=1;
+  dRoomDoors(bld,curRoom,FY);dPlayer(P.x,P.y);
+  CX.fillStyle=z.col;CX.font='bold 7px monospace';CX.fillText('◈ '+room.name.toUpperCase(),10,14);
+  CX.fillStyle='rgba(0,100,0,.35)';CX.fillRect(W-82,0,82,14);CX.fillStyle='#4ade80';CX.font='bold 5px monospace';CX.fillText('◈ SAFE ZONE',W-78,9);
+  CX.fillStyle='rgba(0,0,0,.7)';CX.fillRect(W/2-30,0,60,12);CX.fillStyle='#5a7a5a';CX.font='5px monospace';CX.textAlign='center';CX.fillText('ROOM '+(curRoom+1)+'/'+bld.rooms.length,W/2,9);CX.textAlign='left';
+  CX.fillStyle='rgba(0,0,0,.75)';CX.fillRect(0,H-20,W,20);CX.fillStyle='#5a7a5a';CX.font='5px monospace';wrap(room.desc,110).slice(0,2).forEach((l,i)=>CX.fillText(l,6,H-12+i*9));
+}
+
+function dPlayer(sx,sy){
+  const isIn=!!inside;if(!isIn)sx=px(sx);
+  const bob=P.onGround?Math.sin(P.anim*.25)*1:0;const lA=P.onGround?Math.sin(P.anim*.3)*5:4;const aA=P.onGround?Math.sin(P.anim*.3)*6:-5;
+  CX.save();if(P.facing<0){CX.scale(-1,1);CX.translate(-W,0);sx=W-sx-P.w;}
+  const gy=isIn?(H-50):(GY);CX.fillStyle='rgba(0,0,0,.22)';CX.fillRect(rnd(sx+1),gy-2,12,3);
+  CX.fillStyle='#1a1510';CX.fillRect(sx,sy+20+bob+lA,7,4);CX.fillRect(sx+7,sy+20+bob-lA,7,4);
+  CX.fillStyle='#3a4a6a';CX.fillRect(sx+1,sy+11+bob,5,10);CX.fillRect(sx+8,sy+11+bob,5,10);
+  CX.fillStyle='#4a6a9a';CX.fillRect(sx+1,sy+bob,12,12);CX.fillStyle='rgba(255,255,255,.05)';CX.fillRect(sx+3,sy+bob,2,12);
+  CX.fillStyle='#3a5a8a';CX.fillRect(sx-2,sy+1+bob+aA,4,9);CX.fillRect(sx+12,sy+1+bob-aA,4,9);
+  CX.fillStyle='#2a1a10';CX.fillRect(sx+2,sy-13+bob,10,6);CX.fillStyle='#d4a07a';CX.fillRect(sx+2,sy-8+bob,10,8);
+  CX.fillStyle='rgba(50,30,10,.5)';CX.fillRect(sx+3,sy-5+bob,2,2);CX.fillRect(sx+8,sy-5+bob,2,2);
+  if(zI===0){CX.fillStyle='rgba(240,190,20,.9)';CX.fillRect(sx+1,sy-13+bob,12,5);}
+  if(zI===1){CX.fillStyle='rgba(40,120,200,.35)';CX.fillRect(sx-1,sy+bob,16,28+bob);}
+  if(zI===2){CX.fillStyle='#5a4a7a';CX.fillRect(sx+2,sy-9+bob,10,7);CX.fillStyle='rgba(160,60,240,.45)';CX.fillRect(sx+3,sy-8+bob,8,4);}
+  CX.restore();
+}
+
+function dDead(){
+  CX.fillStyle='rgba(0,0,0,.94)';CX.fillRect(0,0,W,H);
+  CX.fillStyle='#ef4444';CX.font='bold 20px monospace';CX.textAlign='center';CX.fillText('KAI IS DEAD',W/2,H/2-38);
+  CX.fillStyle='#6a3a3a';CX.font='9px monospace';['The post-apocalyptic world claimed another victim.','The corporations won this time.','But the truth they buried still exists.'].forEach((m,i)=>CX.fillText(m,W/2,H/2-14+i*14));
+  CX.fillStyle='#2a0808';CX.fillRect(W/2-55,H/2+28,110,24);CX.strokeStyle='#ef4444';CX.lineWidth=1.5;CX.strokeRect(W/2-55,H/2+28,110,24);
+  CX.fillStyle='#ef4444';CX.font='bold 8px monospace';CX.fillText('▸ RESTART',W/2,H/2+43);CX.textAlign='left';
+}
+function checkDead(e){
+  if(!isDead)return;const rect=CV.getBoundingClientRect();const scaleX=W/rect.width;
+  const cx2=(e.clientX-rect.left)*scaleX;const cy2=(e.clientY-rect.top)*(H/rect.height);
+  if(cx2>=W/2-55&&cx2<=W/2+55&&cy2>=H/2+28&&cy2<=H/2+52)restart();
+}
+CV.addEventListener('click',checkDead);CV.addEventListener('touchend',e=>{if(isDead){e.preventDefault();checkDead(e.changedTouches[0]);}});
+
+function restart(){
+  isDead=false;ST.hope=0;ST.hp=80;ST.inv=[];ST.mDone={};ST.iDone=[[],[],[]];
+  ZONE_FOOD.forEach(zf=>zf.forEach(f=>f.healed=false));
+  savedX=[180,180,180];zI=0;dayPhase=0.08;
+  closeDialogue();
+  genLevel();updHUD();
+  document.getElementById('stloc').textContent=ZONES[0].name;document.getElementById('stloc').style.color=ZONES[0].col;
+  document.getElementById('stxt').textContent=ZONES[0].story;
+}
+
+function dHazOverlay(){
+  if(inside)return;const hi=hazI();if(hi<.05)return;
+  const vR=hi*.35;
+  if(zI===0){CX.fillStyle='rgba(255,120,0,'+vR+')';CX.fillRect(0,0,W,4);CX.fillRect(0,0,4,H);}
+  if(zI===1&&floodOn){CX.fillStyle='rgba(0,80,220,'+vR+')';CX.fillRect(0,0,W,4);CX.fillRect(W-4,0,4,H);CX.fillRect(0,H-4,W,4);CX.fillRect(0,0,4,H);}
+  if(zI===2){CX.fillStyle='rgba(100,0,180,'+vR+')';CX.fillRect(0,0,W,4);CX.fillRect(0,0,4,H);}
+  if(hi>.3){const b=Math.abs(Math.sin(tick*.07));CX.fillStyle='rgba(0,0,0,'+(b*.55)+')';CX.fillRect(4,H-32,200,14);const lbl=['☀ UV RADIATION','🌊 FLOOD SURGE','☠ TOXIC AIR'];CX.fillStyle=zI===1?'rgba(60,160,255,'+(hi*b)+')':zI===2?'rgba(180,80,255,'+(hi*b)+')':'rgba(255,140,0,'+(hi*b)+')';CX.font='bold 7px monospace';CX.fillText('⚠ '+lbl[zI],8,H-22);}
+  if(zI===1&&floodWarn){const wa=Math.abs(Math.sin(tick*.12))*.5;CX.fillStyle='rgba(0,50,180,'+wa+')';CX.fillRect(0,0,W,H);CX.fillStyle='rgba(80,180,255,'+(wa+.2)+')';CX.font='bold 8px monospace';CX.textAlign='center';CX.fillText('⚠ SURGE INCOMING — SEEK SHELTER NOW',W/2,H/2-8);CX.textAlign='left';}
+}
+
+function dCanvasHUD(){
+  if(inside)return;const z=ZONES[zI];const hi=hazI();
+  CX.fillStyle='rgba(0,0,0,.65)';CX.fillRect(0,0,W,16);
+  CX.fillStyle='#1a2a1a';CX.fillRect(8,4,50,7);CX.fillStyle=ST.hp<30?'#ef4444':ST.hp<60?'#f59e0b':'#4ade80';CX.fillRect(8,4,50*(ST.hp/100),7);
+  CX.fillStyle='#0a0a14';CX.fillRect(62,4,44,7);CX.fillStyle=zI===0?'#f59e0b':zI===1?'#38bdf8':'#c084fc';CX.fillRect(62,4,44*hi,7);
+  CX.fillStyle='#3a5a3a';CX.font='bold 5px monospace';CX.fillText('HP',112,11);
+  CX.fillStyle=zI===0?'#a07030':zI===1?'#3080a0':'#804090';CX.fillText(zI===0?'UV':zI===1?'TIDE':'TOX',118,11);
+  const tCol=isDay()?(sunI()>.5?'#f59e0b':'#a0c080'):'#6080c0';CX.fillStyle=tCol;CX.font='bold 5px monospace';CX.fillText(isDay()?'DAY':'NIGHT',W-48,11);
+  CX.fillStyle=z.col;CX.font='bold 7px monospace';CX.textAlign='center';CX.fillText(z.name,W/2,11);CX.textAlign='left';
+  CX.fillStyle='#4ade80';CX.fillText('HOPE '+ST.hope+'%',W-100,11);
+  let prompt=null;
+  if(nearDoor)prompt='[E] ENTER — '+nearDoor.tag;
+  else if(nearFood)prompt='[E] EAT FOOD +25 HP';
+  else if(nearItem)prompt='[E] '+nearItem.lbl;
+  else if(dlgVisible&&activeDlgNpc){const more=activeDlgIdx<activeDlgNpc.lines.length;prompt='[F] '+(more?'CONTINUE':'CLOSE DIALOGUE');}
+  else if(nearNpc&&!dlgVisible)prompt='[F] TALK — '+nearNpc.name;
+  if(prompt){CX.fillStyle='rgba(0,0,0,.8)';CX.fillRect(W/2-80,H-18,160,14);CX.fillStyle=activeDlgNpc&&dlgVisible?activeDlgNpc.col:nearNpc?nearNpc.col:'#4ade80';CX.font='bold 5px monospace';CX.textAlign='center';CX.fillText(prompt,W/2,H-9);CX.textAlign='left';}
+}
+
+function phys(){
+  if(isDead)return;
+  dayPhase=(dayPhase+DAY_SPEED)%1;if(roomCD>0)roomCD--;
+  if(!inside&&zI===0){const si=sunI();if(isDay()&&si>.15&&tick%38===0){ST.hp=Math.max(0,ST.hp-rnd(si*3));hazLv=Math.min(100,hazLv+rnd(si*5));}if(!isDay()&&tick%60===0&&hazLv>0)hazLv=Math.max(0,hazLv-1);}
+  if(zI===1){if(!floodOn&&!floodWarn){floodWT++;if(floodWT>900){floodWarn=true;floodWT=0;document.getElementById('stxt').textContent='⚠ SURGE WARNING — Get into a building NOW!';}}if(floodWarn){floodT++;if(floodT>300){floodOn=true;floodWarn=false;floodT=0;document.getElementById('stxt').textContent='SURGE ACTIVE — Stay inside until the tide recedes!';}}if(floodOn){floodT++;floodRise=Math.min(30,floodRise+.15);if(!inside&&tick%30===0)ST.hp=Math.max(0,ST.hp-4);hazLv=Math.min(100,hazLv+1);if(floodT>500){floodOn=false;floodT=0;floodWT=0;document.getElementById('stxt').textContent='Surge receded. The street is passable again — for now.';}}else{floodRise=Math.max(0,floodRise-0.3);hazLv=Math.max(0,hazLv-.5);}if(inside&&hazLv>0)hazLv=Math.max(0,hazLv-1);}
+  if(zI===2){if(!inside){tox=Math.min(100,tox+.08);if(tick%45===0)ST.hp=Math.max(0,ST.hp-rnd(1+tox/50));hazLv=tox;}else{tox=Math.max(0,tox-0.12);hazLv=tox;if(tick%80===0&&ST.hp<80)ST.hp=Math.min(80,ST.hp+1);}}
+  if(inside&&zI!==2&&tick%80===0&&ST.hp<80)ST.hp=Math.min(80,ST.hp+1);
+  if(!inside&&!isDay()&&zI===0&&tick%70===0&&ST.hp<80)ST.hp=Math.min(80,ST.hp+1);
+  if(ST.hp<=0){isDead=true;ST.hp=0;updHUD();return;}
+  updHUD();
+  const isIn=!!inside;const FY=H-50;const gy=isIn?(FY-P.h):(GY-P.h);
+  if(K.l){P.vx=-2.4;P.facing=-1;}else if(K.r){P.vx=2.4;P.facing=1;}else P.vx*=.62;
+  if(K.up&&P.onGround&&!jUsed){P.vy=-6;jUsed=true;}if(!K.up)jUsed=false;
+  P.vy+=.34;P.y+=P.vy;P.onGround=false;
+  if(P.y>=gy){P.y=gy;P.vy=0;P.onGround=true;}
+  if(P.onGround&&(K.l||K.r))P.anim+=1;else if(P.onGround)P.anim=0;
+  if(isIn){
+    const bld=inside;const hp=curRoom>0;const hn=curRoom<bld.rooms.length-1;
+    P.x=Math.max(0,Math.min(W-P.w,P.x+P.vx));
+    if(roomCD===0){if(hp&&P.x<DZ&&P.vx<0){curRoom--;P.x=W-DZ-P.w-2;P.vx=0;roomCD=DCD;document.getElementById('stxt').textContent=bld.rooms[curRoom].desc;document.getElementById('locv').textContent=inside.tag+' — '+bld.rooms[curRoom].name;}else if(hn&&P.x+P.w>W-DZ&&P.vx>0){curRoom++;P.x=DZ+2;P.vx=0;roomCD=DCD;document.getElementById('stxt').textContent=bld.rooms[curRoom].desc;document.getElementById('locv').textContent=inside.tag+' — '+bld.rooms[curRoom].name;}else if(!hp&&P.x<2){P.x=2;P.vx=0;}else if(!hn&&P.x+P.w>W-2){P.x=W-P.w-2;P.vx=0;}}else{if(!hp&&P.x<2){P.x=2;P.vx=0;}if(!hn&&P.x+P.w>W-2){P.x=W-P.w-2;P.vx=0;}}
+  }else{P.x=Math.max(8,Math.min(2600-P.w-8,P.x+P.vx));camX=Math.max(0,Math.min(2600-W,P.x-W/3));}
+  // Proximity (only when outdoors)
+  nearItem=null;nearNpc=null;nearDoor=null;nearFood=null;
+  if(!isIn){
+    ZONES[zI].items.forEach((o,i)=>{if(!ST.iDone[zI][i]&&Math.abs(P.x+7-o.wx)<34)nearItem={...o,iIdx:i};});
+    ZONES[zI].npcs.forEach((n,ni)=>{if(Math.abs(P.x+7-n.wx)<48)nearNpc={...n,nIdx:ni};});
+    ZONES[zI].buildings.forEach(b=>{if(Math.abs(P.x+7-(b.wx+b.w/2))<28)nearDoor=b;});
+    ZONE_FOOD[zI].forEach((f,fi)=>{if(!f.healed&&Math.abs(P.x+7-f.wx)<28)nearFood={fi};});
+  }else{
+    const bld=inside;const room=bld.rooms[curRoom];const tot=room.items.length;
+    room.items.forEach((it,i)=>{const rid=bld.id+'_'+curRoom+'_'+i;if(ST.mDone[rid])return;const sp=(W-160)/(tot+1);const ix=80+sp*(i+1);if(Math.abs(P.x+P.w/2-(ix+17))<52)nearItem={...it,rid,isRoom:true};});
+  }
+}
+
+function tryInteract(){
+  if(isDead)return;
+  if(inside){
+    if(nearItem&&nearItem.isRoom){const rid=nearItem.rid;if(ST.mDone[rid])return;ST.mDone[rid]=true;ST.hope=Math.min(99,ST.hope+(nearItem.hope||5));if(nearItem.rwd&&!ST.inv.includes(nearItem.rwd))ST.inv.push(nearItem.rwd);document.getElementById('stxt').textContent=nearItem.story;updHUD();nearItem=null;return;}
+    if(curRoom===0&&P.x<DZ+10){const ex=rnd(inside.wx+inside.w/2);savedX[zI]=ex;inside=null;P.x=ex;P.y=GY-P.h;P.vx=0;P.vy=0;camX=Math.max(0,Math.min(2600-W,P.x-W/3));document.getElementById('locv').textContent='STREET';document.getElementById('stxt').textContent='You step back outside. Stay alert.';}
+    return;
+  }
+  if(nearFood){const f=ZONE_FOOD[zI][nearFood.fi];if(!f.healed){f.healed=true;ST.hp=Math.min(100,ST.hp+25);document.getElementById('stxt').textContent='You eat the rations. +25 HP. The calories are stale but real.';updHUD();}nearFood=null;return;}
+  if(nearItem){const i=nearItem.iIdx;if(ST.iDone[zI][i])return;ST.iDone[zI][i]=true;ST.hope=Math.min(99,ST.hope+nearItem.hope);if(nearItem.rwd&&!ST.inv.includes(nearItem.rwd))ST.inv.push(nearItem.rwd);document.getElementById('stxt').textContent=nearItem.story;updHUD();nearItem=null;return;}
+  if(nearDoor){savedX[zI]=P.x;inside=nearDoor;curRoom=0;P.x=DZ+20;P.y=H-50-P.h;P.vx=0;P.vy=0;roomCD=DCD;document.getElementById('locv').textContent=nearDoor.tag+' — '+nearDoor.rooms[0].name;document.getElementById('stxt').textContent='You enter '+nearDoor.lbl+'. '+nearDoor.rooms[0].desc;return;}
+}
+
+function completeMission(m){if(ST.mDone[m.id])return;ST.mDone[m.id]=true;ST.hope=Math.min(99,ST.hope+m.hope);if(m.rwd&&!ST.inv.includes(m.rwd))ST.inv.push(m.rwd);document.getElementById('stxt').textContent=m.story;updHUD();}
+
+function updHUD(){
+  const z=ZONES[zI];const hi=hazI();
+  document.getElementById('hv').textContent=ST.hope+'%';
+  document.getElementById('hpf').style.width=ST.hp+'%';document.getElementById('hpf').style.background=ST.hp<30?'#ef4444':ST.hp<60?'#f59e0b':'#4ade80';
+  document.getElementById('hazf').style.width=(hi*100)+'%';document.getElementById('hazf').style.background=zI===0?'#f59e0b':zI===1?'#38bdf8':'#c084fc';
+  document.getElementById('hazlbl').textContent=zI===0?'UV EXPOSURE':zI===1?'FLOOD SURGE':'TOXICITY';
+  document.getElementById('timef').style.width=(isDay()?30+sunI()*70:10)+'%';document.getElementById('timef').style.background=isDay()?'#f59e0b':'#4060c0';
+  document.getElementById('zv').textContent=z.short;document.getElementById('zv').style.color=z.col;document.getElementById('stloc').style.color=z.col;
+  const dv=document.getElementById('dangv');
+  if(inside){dv.textContent='SAFE ZONE';dv.style.color='#4ade80';}
+  else if(zI===0){dv.textContent=isDay()?(sunI()>.5?'☀ UV HIGH':'☀ UV LOW'):'✦ NIGHT';dv.style.color=isDay()?(sunI()>.5?'#f59e0b':'#a0c080'):'#6080c0';}
+  else if(zI===1){dv.textContent=floodOn?'🌊 SURGE':floodWarn?'⚠ WARN':'〜 CALM';dv.style.color=floodOn?'#38bdf8':floodWarn?'#60c0ff':'#4a8a9a';}
+  else{dv.textContent=tox>60?'☠ TOXIC':tox>30?'☁ SMOG':'☁ LIGHT';dv.style.color=tox>60?'#e040fb':tox>30?'#c084fc':'#8050c0';}
+  const mb=document.getElementById('mbar');mb.innerHTML='';
+  ZONES[zI].npcs.forEach(n=>n.lines.forEach(l=>{if(!l.mission)return;const done=ST.mDone[l.mission.id];const sp=document.createElement('span');sp.className='tag';sp.style.borderColor=done?'#2a5a2a':'#2a3a2a';sp.style.color=done?'#4a9a4a':n.col;sp.textContent=(done?'✓ ':'')+l.mission.lbl;mb.appendChild(sp);}));
+  ZONES[zI].buildings.filter(b=>b.enterable).forEach(b=>b.rooms.forEach((r,ri)=>r.items.forEach((it,ii)=>{const rid=b.id+'_'+ri+'_'+ii;const done=ST.mDone[rid];const sp=document.createElement('span');sp.className='tag';sp.style.borderColor=done?'#2a5a2a':'#1a3a2a';sp.style.color=done?'#4a9a4a':'#5a7a5a';sp.textContent=(done?'✓ ':'')+b.tag+': '+it.lbl;mb.appendChild(sp);})));
+  document.getElementById('invbar').innerHTML=ST.inv.map(v=>'<span class="tag" style="color:#4a7a4a;border-color:#1a3a1a">'+v+'</span>').join('');
+}
+
+function cycleZone(d){
+  if(isDead)return;
+  closeDialogue();savedX[zI]=P.x;zI=(zI+d+3)%3;smk=[];
+  genLevel();updHUD();
+  document.getElementById('stloc').textContent=ZONES[zI].name;document.getElementById('stloc').style.color=ZONES[zI].col;
+  document.getElementById('stxt').textContent=ZONES[zI].story;
+}
+
+document.addEventListener('keydown',e=>{
+  if(isDead)return;
+  if(e.key==='ArrowLeft'||e.key==='a')K.l=true;
+  if(e.key==='ArrowRight'||e.key==='d')K.r=true;
+  if([' ','ArrowUp','w'].includes(e.key)){K.up=true;e.preventDefault();}
+  if(e.key==='e'||e.key==='E')tryInteract();
+  if(e.key==='f'||e.key==='F')tryTalk();
+});
+document.addEventListener('keyup',e=>{
+  if(e.key==='ArrowLeft'||e.key==='a')K.l=false;
+  if(e.key==='ArrowRight'||e.key==='d')K.r=false;
+  if([' ','ArrowUp','w'].includes(e.key))K.up=false;
+});
+
+function loop(){
+  requestAnimationFrame(loop);tick++;
+  if(!isDead)phys();
+  CX.clearRect(0,0,W,H);
+  if(isDead){dDead();return;}
+  if(inside){dInterior();}
+  else{dSky();dBldgs();dHazards();dRoad();dItems();dNpcs();CX.fillStyle=ZONES[zI].fog;CX.fillRect(0,0,W,H);dPlayer(P.x,P.y);dDlg();dHazOverlay();dCanvasHUD();}
+}
+
+genLevel();updHUD();
+document.getElementById('stloc').textContent=ZONES[0].name;document.getElementById('stloc').style.color=ZONES[0].col;
+document.getElementById('stxt').textContent=ZONES[0].story;
+loop();
+</script>
+</body></html>
